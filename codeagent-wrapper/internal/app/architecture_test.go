@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,45 @@ func TestAppAvoidsLegacyBackendAndLoggerImports(t *testing.T) {
 			switch imp {
 			case "codeagent-wrapper/internal/backend", "codeagent-wrapper/internal/logger":
 				t.Fatalf("%s imports legacy package %q", base, imp)
+			}
+		}
+	}
+}
+
+func TestMainImportsBootstrapDirectly(t *testing.T) {
+	root := projectRootForApp(t)
+	path := filepath.Join(root, "cmd", "codeagent-wrapper", "main.go")
+	imports := parseAppImports(t, path)
+	if len(imports) != 1 || !slices.Contains(imports, "codeagent-wrapper/internal/bootstrap") {
+		t.Fatalf("%s imports = %v, want [codeagent-wrapper/internal/bootstrap]", path, imports)
+	}
+}
+
+func TestBootstrapComposesAppAndCLIAdapter(t *testing.T) {
+	root := projectRootForApp(t)
+	path := filepath.Join(root, "internal", "bootstrap", "bootstrap.go")
+	imports := parseAppImports(t, path)
+	if len(imports) != 3 ||
+		!slices.Contains(imports, "os") ||
+		!slices.Contains(imports, "codeagent-wrapper/internal/adapter/cli") ||
+		!slices.Contains(imports, "codeagent-wrapper/internal/app") {
+		t.Fatalf("%s imports = %v, want os + internal/adapter/cli + internal/app", path, imports)
+	}
+}
+
+func TestCLIAdapterDoesNotImportAppOrBootstrap(t *testing.T) {
+	root := projectRootForApp(t)
+	files, err := filepath.Glob(filepath.Join(root, "internal", "adapter", "cli", "*.go"))
+	if err != nil {
+		t.Fatalf("Glob(): %v", err)
+	}
+
+	for _, path := range files {
+		imports := parseAppImports(t, path)
+		for _, imp := range imports {
+			switch imp {
+			case "codeagent-wrapper/internal/app", "codeagent-wrapper/internal/bootstrap":
+				t.Fatalf("%s imports forbidden entry package %q", filepath.Base(path), imp)
 			}
 		}
 	}
